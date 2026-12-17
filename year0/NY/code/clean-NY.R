@@ -21,6 +21,9 @@ clean_ny_y0 <- function() {
       dplyr::bind_rows(tmp_priority_list)
   }
 
+  #Number of projects in both lists: 638; all annual in multiyear
+  #priority_list |> dplyr::group_by(project_number) |> dplyr::tally() |> dplyr::filter(n>1) |> nrow()
+  
   deduplicated_list <- priority_list |>
     dplyr::mutate(cumulative_total = as.numeric(clean_numeric_string(cumulative_total))) |>
     dplyr::mutate(
@@ -47,13 +50,13 @@ clean_ny_y0 <- function() {
       project_id = stringr::str_squish(project_number),
       project_name = as.character(NA),
       project_type = dplyr::case_when(
-        grepl(lead_str, description, ignore.case = TRUE) ~ "Lead",
+        grepl("lead|lsl", description, ignore.case = TRUE) ~ "Lead",
         grepl(ec_str, description, ignore.case = TRUE) ~ "Emerging Contaminants",
         TRUE ~ "General"
       ),
       project_cost = clean_numeric_string(project_cost)
     ) |>
-    dplyr::filter(!as.numeric(project_cost) == 0) |>
+    dplyr::filter(!as.numeric(project_cost) == 0) |> #this should be done at the end of processing, since there can be amendments
     dplyr::mutate(
       requested_amount = as.character(NA),
       funding_amount = as.character(NA),
@@ -64,7 +67,7 @@ clean_ny_y0 <- function() {
     dplyr::mutate(
       disadvantaged = dplyr::case_when(
         source_file == "Annual" & score == "H" ~ "Yes",
-        source_file == "Annual" & ! score == "H" & isTRUE(above_hardship_eligibility) ~ "No",
+        source_file == "Annual" & ! score == "H" & above_hardship_eligibility == TRUE ~ "No",
         .default = "No Information"
       )
     ) |>
@@ -86,24 +89,59 @@ clean_ny_y0 <- function() {
     ) |>
     dplyr::mutate(
       state = "New York",
-      state_fiscal_year = "2022"
+      state_fiscal_year = "2022",
+      list = paste("SFY22", source_file)
     ) |>
     dplyr::select(community_served, borrower, pwsid, project_id, project_name, project_type, project_cost,
            requested_amount, funding_amount, principal_forgiveness, population, project_description,
-           disadvantaged, project_rank, project_score, expecting_funding, state, state_fiscal_year)
+           disadvantaged, project_rank, project_score, expecting_funding, state, state_fiscal_year, list)
   
   
   ####### SANITY CHECKS START #######
   
   # Hone in on project id duplication
   
-  ny_clean |> dplyr::group_by(project_id) |> dplyr::summarise(counts = n()) |> dplyr::arrange(dplyr::desc(counts))
+  # ny_clean |> dplyr::group_by(project_id) |> dplyr::summarise(counts = n()) |> dplyr::arrange(dplyr::desc(counts))
   ####### Decision: No duplicates
   
   # Check for disinfection byproduct in description
-  ny_clean |> dplyr::filter(grepl("disinfection byproduct", project_description))
+  # ny_clean |> dplyr::filter(grepl("disinfection byproduct", project_description))
   ####### Decision: No disinfection byproduct string
-    
+
+  # Check for lead subtypes: Both
+  # ny_clean |>
+  #   dplyr::filter(project_type=="Lead") |>
+  #   dplyr::mutate(
+  #     lead_type = dplyr::case_when(
+  #       stringr::str_detect(tolower(project_description), lsli_str) & stringr::str_detect(tolower(project_description), lslr_str) ~ "both",
+  #       stringr::str_detect(tolower(project_description), lsli_str) ~ "lsli",
+  #       stringr::str_detect(tolower(project_description), lslr_str) ~ "lslr",
+  #       # catch weird exceptions where replacement/inventory doesn't appear next to LSL but should still be marked lslr/i
+  #       stringr::str_detect(tolower(project_description), "replacement") & stringr::str_detect(tolower(project_description), lead_str) ~ "lslr",
+  #       stringr::str_detect(tolower(project_description), "inventory") & stringr::str_detect(tolower(project_description), lead_str) ~ "lsli",
+  #       TRUE ~ "unknown"
+  #     )
+  #   ) |>
+  #   dplyr::filter(lead_type == "both")
+  ####### Decision: No lead projects classified as both
+  
+  # Check for lead subtypes: Unknown
+  # ny_clean |>
+  #   dplyr::filter(project_type=="Lead") |>
+  #   dplyr::mutate(
+  #     lead_type = dplyr::case_when(
+  #       stringr::str_detect(tolower(project_description), lsli_str) & stringr::str_detect(tolower(project_description), lslr_str) ~ "both",
+  #       stringr::str_detect(tolower(project_description), lsli_str) ~ "lsli",
+  #       stringr::str_detect(tolower(project_description), lslr_str) ~ "lslr",
+  #       # catch weird exceptions where replacement/inventory doesn't appear next to LSL but should still be marked lslr/i
+  #       stringr::str_detect(tolower(project_description), "replacement") & stringr::str_detect(tolower(project_description), lead_str) ~ "lslr",
+  #       stringr::str_detect(tolower(project_description), "inventory") & stringr::str_detect(tolower(project_description), lead_str) ~ "lsli",
+  #       TRUE ~ "unknown"
+  #     )
+  #   ) |>
+  #   dplyr::filter(lead_type == "unknown")
+
+  ####### Decision: No lead projects classified as unknown
   ####### SANITY CHECKS END #######
   
   

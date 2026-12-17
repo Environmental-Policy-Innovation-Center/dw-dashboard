@@ -1,7 +1,7 @@
 clean_ny_y4 <- function() {
   base_path <- file.path("year4", "NY", "data")
   
-  # NOTE - maria scraped the latest list on Oct 25th 2025. 
+  # NOTE - maria scraped the latest list on Oct 15th 2025. 
   
   ny_annual <- data.table::fread(file.path(base_path, "Annual.csv"),
                      colClass="character", na.strings="") |>
@@ -18,45 +18,185 @@ clean_ny_y4 <- function() {
         !is.na(codes) & !(codes %in% c("FMP", "EQ")) ~ "Yes",
         .default = "No"
       ),
-      description = stringr::str_squish(description)
+      description = stringr::str_squish(description), 
+      list = "SFY26 Annual"  
     )
 
   # Lead PPL: Lead service line projects
   ny_lead <- data.table::fread(file.path(base_path, "LSLR.csv"),
                    colClasses="character", na.strings=c("", "NA")) |>
     janitor::clean_names() |>
-    dplyr::mutate(project_type = "Lead") |>
+    dplyr::mutate(
+      project_type = "Lead",
+      list = "SFY26 LSLR"
+      ) |>
     dplyr::select(project_number, project_type, list, codes)
+
+  # all lead iup projects in annual
+  # sum(ny_lead$project_number %in% ny_annual$project_number)
+  # nrow(ny_lead)
+
+  ny_lead_awards <- data.table::fread(file.path(base_path, "LSLR_fundable.csv"),
+                     colClass="character", na.strings="") |>
+    janitor::clean_names() |>
+    dplyr::mutate(
+      expecting_funding = "Yes",
+      funding_amount =  clean_numeric_string(total_iija_lslr_funding_award), 
+      principal_forgiveness = clean_numeric_string(iija_lslr_grant_award),
+      list = "SFY26 LSLR Fundable"
+    ) |>
+    dplyr::rename(project_number = "dwsrf_number" ) %>%
+    dplyr::select(project_number, expecting_funding, funding_amount, principal_forgiveness, list)
+  
+  # all lead awards in lead iup
+  # sum(ny_lead_awards$project_number %in% ny_lead$project_number)
+  # nrow(ny_lead_awards)
+ 
+  ny_lead_combined <- ny_lead |>
+    dplyr::left_join(ny_lead_awards, by = "project_number") |>
+    dplyr::mutate(
+      list = dplyr::coalesce(list.y, list.x)
+    )|>
+    dplyr::select(
+      -c(list.y, list.x)
+    )
   
   # EC PPL: Projects addressing emerging contaminants (e.g., PFAS)
   ny_ec <- data.table::fread(file.path(base_path, "EC.csv"),
                  colClass="character", na.strings="") %>%
     janitor::clean_names() %>%
-    dplyr::mutate(project_type = "Emerging Contaminants") |>
+    dplyr::mutate(
+      project_type = "Emerging Contaminants",
+      list = "SFY26 EC"
+      ) |>
     dplyr::select(project_number, project_type, list, codes)
+
+  # all ec iup projects in annual
+  # sum(ny_ec$project_number %in% ny_annual$project_number)
+  # nrow(ny_ec)
+
+  ny_ec_awards <-  data.table::fread(file.path(base_path, "EC_fundable.csv"),
+                 colClass="character", na.strings="") %>%
+    janitor::clean_names() |>
+    dplyr::mutate(
+      expecting_funding = "Yes",
+      funding_amount = clean_numeric_string(iija_ec_grant_award), 
+      principal_forgiveness = clean_numeric_string(iija_ec_grant_award) ,
+      list = "SFY26 EC Fundable"
+    ) |>
+    dplyr::rename(project_number = "dwsrf_number" ) |>
+    dplyr::select(project_number, expecting_funding, funding_amount, principal_forgiveness, list)
+
+  #one ec award not in annual, but in multiyear
+  # sum(ny_ec_awards$project_number %in% ny_ec$project_number)
+  # nrow(ny_ec_awards)
+
+  ny_ec_combined <- ny_ec |>
+    dplyr::left_join(ny_ec_awards, by = "project_number") |>
+    dplyr::mutate(
+      list = dplyr::coalesce(list.y, list.x)
+    )|>
+    dplyr::select(
+      -c(list.y, list.x)
+    ) 
   
-  ny_ec_lead <- dplyr::bind_rows(ny_ec, ny_lead)
+  ny_ec_fundable_multi <- ny_ec_awards |>
+    dplyr::filter(!project_number %in% ny_annual$project_number)
   
-  ny_annual <- ny_annual |>
-    dplyr::left_join(ny_ec_lead, by="project_number") |>
-    dplyr::mutate(dplyr::across(dplyr::ends_with(".x"), 
-                ~dplyr::case_when(
-                  is.na(.) & is.na(get(sub("\\.x$", ".y", dplyr::cur_column()))) ~ NA_character_,
-                  is.na(.) ~ get(sub("\\.x$", ".y", dplyr::cur_column())),
-                  is.na(get(sub("\\.x$", ".y", dplyr::cur_column()))) ~ .,
-                  TRUE ~ paste(., get(sub("\\.x$", ".y", dplyr::cur_column())), sep = "; ")
-                ),
-                .names = "{sub('\\\\.x$', '', .col)}")) %>%
-  dplyr::select(-dplyr::ends_with(".x"), -dplyr::ends_with(".y"))
+  # IIJA Gen Supp PPL
+  ny_gs <- data.table::fread(file.path(base_path, "gs.csv"),
+                 colClass="character", na.strings="") |>
+    janitor::clean_names() |>
+    dplyr::mutate(
+      disadvantaged = "Yes",
+      list = "SFY26 IIJA Gen Supp"
+    )
+  
+  #all gen supp in annual
+  # sum(ny_gs$project_number %in% ny_annual$project_number)
+  # nrow(ny_gs)
+  ny_gs_awards <- data.table::fread(file.path(base_path, "IIJA_GS_fundable.csv"),
+                 colClass="character", na.strings="") %>%
+    janitor::clean_names() |>
+    dplyr::mutate(
+      expecting_funding = "Yes",
+      funding_amount = convert_to_numeric(iija_gs_grant_award, TRUE) + convert_to_numeric(iija_gs_0_percent_award, TRUE) , 
+      funding_amount = clean_numeric_string(funding_amount),
+      principal_forgiveness = clean_numeric_string(iija_gs_grant_award),
+      list = "SFY26 IIJA Gen Supp Fundable"
+    ) |>
+    dplyr::rename(project_number = "dwsrf_number" )
+
+  # all gs awards in gen supp iup
+  # sum(ny_gs_awards$project_number %in% ny_gs$project_number)
+  # nrow(ny_gs_awards)
+
+
+  ny_gs_combined <- ny_gs |>
+    dplyr::left_join(ny_gs_awards, by="project_number") |>
+    dplyr::mutate(list = dplyr::coalesce(list.y, list.x)) |>
+    dplyr::select(-c(list.y, list.x)) |>
+    dplyr::select(project_number, disadvantaged, expecting_funding, funding_amount, principal_forgiveness, list)
+
+  # No overlap in ec and lead list
+  # sum(ny_ec_combined$project_number %in% ny_lead_combined$project_number)
+  # 3 EC projects in gen supp list
+  # sum(ny_gs$project_number %in% ny_ec_combined$project_number)
+  
+
+  ny_gs_ec_lead <- dplyr::bind_rows(
+    ny_gs_combined,
+    ny_ec_combined, 
+    ny_lead_combined
+  )
+  
+  dup_gs_ec <- ny_gs_ec_lead |>
+    dplyr::group_by(project_number) |>
+    dplyr::tally() |>
+    dplyr::filter(n>1) |>
+    dplyr::pull(project_number)
+
+
+  resolved_duplicates_gs_ec <- ny_gs_ec_lead |>
+    dplyr::filter(project_number %in% dup_gs_ec) |> 
+    dplyr::arrange(list) |> #prioritize EC list 
+    dplyr::mutate(
+      principal_forgiveness = ifelse(principal_forgiveness == "No Information", NA_character_, principal_forgiveness),
+      funding_amount = ifelse(funding_amount == "No Information", NA_character_, funding_amount)
+    ) |>
+    dplyr::group_by(project_number) |>
+    dplyr::summarise(
+      dplyr::across(c(funding_amount, principal_forgiveness), ~ clean_numeric_string(sum(as.numeric(.x), na.rm = TRUE))),
+      dplyr::across(c(disadvantaged, expecting_funding, list, project_type, codes), ~ first(na.omit(.x))),
+      .groups = "drop"
+  )
+
+  ny_gs_ec_lead_resolved <- ny_gs_ec_lead |>
+    dplyr::filter(!project_number %in% dup_gs_ec) |> 
+    dplyr::bind_rows(resolved_duplicates_gs_ec)
+
+  ny_annual_ <- ny_annual |>
+    dplyr::left_join(ny_gs_ec_lead_resolved, by="project_number") |>
+    dplyr::mutate(
+      expecting_funding = dplyr::coalesce(expecting_funding.y, expecting_funding.x),
+      codes = dplyr::case_when(
+        is.na(codes.x) ~ codes.y,
+        is.na(codes.y) ~ codes.x,
+        .default = paste(codes.x, codes.y)
+      ),
+      list = dplyr::coalesce(list.y, list.x)
+      ) %>%
+    dplyr::select(-dplyr::ends_with(".x"), -dplyr::ends_with(".y"))
   
   # Process Annual List
-  ny_annual <- ny_annual |>
+  ny_annual <- ny_annual_ |>
     dplyr::mutate(
       project_type = dplyr::case_when(
         !is.na(project_type) ~ project_type,
-        grepl(lead_str, description, ignore.case=TRUE)  ~ "Lead",
+        grepl("lead|lsl|grr|galvanized", description, ignore.case=TRUE)  ~ "Lead",
         grepl(ec_str, description, ignore.case=TRUE)  ~ "Emerging Contaminants",
-        TRUE ~ "General")
+        TRUE ~ "General"
+      )
     )
   
   # Multi-year list: Contains all eligible projects submitted for SRF assistance
@@ -64,15 +204,8 @@ clean_ny_y4 <- function() {
                          colClass="character", na.strings="") |>
     janitor::clean_names() |>
     dplyr::mutate(
-      description = stringr::str_squish(description)
-    )
-  
-  # IIJA Gen Supp PPL
-  ny_gs <- data.table::fread(file.path(base_path, "gs.csv"),
-                 colClass="character", na.strings="") |>
-    janitor::clean_names() |>
-    dplyr::mutate(
-      disadvantaged = "Yes"
+      description = stringr::str_squish(description),
+      list = "SFY26 Multiyear"
     )
   
   ny_multi_year <- ny_multi_year |>
@@ -81,12 +214,18 @@ clean_ny_y4 <- function() {
     mutate(
       # For remaining projects, check descriptions
       project_type = dplyr::case_when(
-        grepl(lead_str, description, ignore.case=TRUE)  ~ "Lead",
+        grepl("lead|lsl|grr|galvanized", description, ignore.case=TRUE)  ~ "Lead",
         grepl(ec_str, description, ignore.case=TRUE) ~ "Emerging Contaminants",
         TRUE ~ "General"),
       expecting_funding = "No",  # Not on any funding list
       cumulative_total = as.numeric(clean_numeric_string(cumulative_total))
-    )
+    ) |>
+    dplyr::left_join(ny_ec_fundable_multi, by = "project_number") |>
+    dplyr::mutate(  
+      list = dplyr::coalesce(list.y, list.x),
+      expecting_funding = dplyr::coalesce(expecting_funding.y, expecting_funding.x),
+    ) |>
+    dplyr::select(-c(list.y, list.x))
 
   # Step 5: Combine all projects and check distributions
   ny_all <- bind_rows(
@@ -105,8 +244,8 @@ clean_ny_y4 <- function() {
       project_type = project_type, #already processed
       project_cost = clean_numeric_string(project_cost), #drop project cost =0 downstream
       requested_amount = as.character(NA),
-      funding_amount = as.character(NA),
-      principal_forgiveness = as.character(NA), #SFY26 additional subsidies proceeded as grants, not PF
+      funding_amount = ifelse(is.na(funding_amount), "No Information", funding_amount),
+      principal_forgiveness = ifelse(is.na(principal_forgiveness), "No Information", principal_forgiveness),
       project_description = str_squish(description),
       population = clean_numeric_string(pop),
       disadvantaged = dplyr::case_when(
@@ -136,7 +275,7 @@ clean_ny_y4 <- function() {
            project_type, project_cost, requested_amount, funding_amount,
            principal_forgiveness, population, project_description,
            disadvantaged, project_rank, project_score, expecting_funding,
-           state, state_fiscal_year)
+           state, state_fiscal_year, list)
   
 
   
@@ -165,6 +304,23 @@ clean_ny_y4 <- function() {
   # )) |>
   #   dplyr::filter(lead_type == "both")
   # ####### Decision: No lead projects classified as both
+
+    # Check for lead subtypes: Unknown
+  # ny_clean |>
+  #   dplyr::filter(project_type=="Lead") |>
+  #   dplyr::mutate(
+  #     lead_type = dplyr::case_when(
+  #       stringr::str_detect(tolower(project_description), lsli_str) & stringr::str_detect(tolower(project_description), lslr_str) ~ "both",
+  #       stringr::str_detect(tolower(project_description), lsli_str) ~ "lsli",
+  #       stringr::str_detect(tolower(project_description), lslr_str) ~ "lslr",
+  #       # catch weird exceptions where replacement/inventory doesn't appear next to LSL but should still be marked lslr/i
+  #       stringr::str_detect(tolower(project_description), "replacement") & stringr::str_detect(tolower(project_description), lead_str) ~ "lslr",
+  #       stringr::str_detect(tolower(project_description), "inventory") & stringr::str_detect(tolower(project_description), lead_str) ~ "lsli",
+  #       TRUE ~ "unknown"
+  #     )
+  #   ) |>
+  #   dplyr::filter(lead_type == "unknown")
+  ####### Decision: No lead projects classified as unknown
   
   ####### SANITY CHECKS END #######
 
@@ -177,6 +333,8 @@ clean_ny_y4 <- function() {
    ny_clean <- ny_clean |> 
     dplyr::mutate(
       project_score = ifelse(project_id == "19988", "70", project_score),
+      disadvantaged = ifelse(project_id == "19988", "Yes", disadvantaged),
+      list = ifelse(project_id == "19988", "SFY26 IIJA Gen Supp", list),
       project_score = ifelse(project_id == "19962", "55", project_score),
       project_cost = ifelse(project_id == "19554", "8500000", project_cost)
       )
@@ -201,7 +359,17 @@ clean_ny_y4 <- function() {
     dplyr::mutate(state_fiscal_year = as.character(state_fiscal_year))
 
   ny_clean <- ny_clean |>
-    dplyr::bind_rows(all_projects |> dplyr::filter(project_id == "19093" & state_fiscal_year == "2025") |> dplyr::mutate(state_fiscal_year = "2026", principal_forgiveness = as.character(NA), funding_amount = as.character(NA)))
+    dplyr::bind_rows(
+      all_projects |> 
+        dplyr::filter(project_id == "19093" & state_fiscal_year == "2025") |> 
+        dplyr::mutate(
+          state_fiscal_year = "2026", 
+          principal_forgiveness = "No Information", 
+          funding_amount = "No Information", 
+          disadvantaged = "Yes",
+          list = "SFY26 IIJA Gen Supp"
+          )
+    )
   
   # Final Amendment #3: No changes to IUP
   
@@ -230,7 +398,7 @@ clean_ny_y4 <- function() {
   # Remove zero-cost projects per Janet's instructions in data dictionary
   ny_clean <- ny_clean |>
     filter(project_cost != "0")
-
+  
   run_tests(ny_clean)
   rm(list=setdiff(ls(), "ny_clean"))
   

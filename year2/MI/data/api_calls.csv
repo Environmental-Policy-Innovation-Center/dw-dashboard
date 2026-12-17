@@ -1,0 +1,5 @@
+timestamp,call_label,model,input_tokens,output_tokens,cache_creation_tokens,cache_read_tokens,stop_reason
+2026-12-15T18:38:13Z,1_col_names,claude-haiku-4-5-20251001,2148,1159,0,0,end_turn
+2026-12-15T18:38:32Z,2_types_nulls,claude-haiku-4-5-20251001,4216,1708,0,0,end_turn
+2026-12-15T18:39:22Z,3_script_logic,claude-sonnet-4-6,1621,2246,1840,0,end_turn
+2026-12-15T18:40:14Z,4_script_data,claude-sonnet-4-6,3816,2331,0,1840,end_turn

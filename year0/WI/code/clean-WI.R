@@ -23,8 +23,8 @@ clean_wi_y0 <- function() {
        project_id = stringr::str_squish(project_number),
        project_id = stringr::str_replace(project_id, "‐", "-"),
        requested_amount = clean_numeric_string(requested_project_costs),
-       estimated_loan_amount = convert_to_numeric(estimated_loan_amount, fill_na=TRUE),
-       principal_forgiveness = convert_to_numeric(pf_estimate, fill_na=TRUE),
+       estimated_loan_amount = convert_to_numeric(estimated_loan_amount, TRUE),
+       principal_forgiveness = convert_to_numeric(pf_estimate, TRUE),
        funding_amount = estimated_loan_amount + principal_forgiveness,
        funding_amount = clean_numeric_string(funding_amount),
        principal_forgiveness = as.character(principal_forgiveness),
@@ -34,6 +34,8 @@ clean_wi_y0 <- function() {
        list = "SFY22 Fundable List") |>
     dplyr::select(project_id, requested_amount, funding_amount, principal_forgiveness,
            disadvantaged, project_score, expecting_funding, list)
+  
+#   sum(!wi_fund$project_id %in% wi_ppl$project_id)
   
   # separate the funding projects that don't appear on the PPL
   wi_fund_extras <- read.csv("year0/WI/data/SFY2022-Funding-List.csv") |>
@@ -47,11 +49,11 @@ clean_wi_y0 <- function() {
            population = clean_numeric_string(population),
            project_score = stringr::str_squish(priority_score),
            requested_amount = clean_numeric_string(requested_project_costs),
-           estimated_loan_amount = convert_to_numeric(estimated_loan_amount, fill_na=TRUE),
-           principal_forgiveness = convert_to_numeric(pf_estimate, fill_na=TRUE),
+           estimated_loan_amount = convert_to_numeric(estimated_loan_amount, TRUE),
+           principal_forgiveness = convert_to_numeric(pf_estimate, TRUE),
            funding_amount = estimated_loan_amount + principal_forgiveness,
            funding_amount = clean_numeric_string(funding_amount),
-           principal_forgiveness = clean_numeric_string(pf_estimate),
+           principal_forgiveness = as.character(pf_estimate),
            disadvantaged = ifelse(as.numeric(total_pf_points) >= 50, "Yes", "No"),
            expecting_funding = "Yes",
            list = "SFY22 Fundable List"

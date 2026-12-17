@@ -2,11 +2,14 @@ clean_mi_y1 <- function() {
   
   # (112,24)
   mi_raw <- fread("year1/MI/data/22-Michigan_PPL.csv",
-                  colClasses = "character", na.strings = "")
-  # -> (110,12)
-  mi_clean <- mi_raw %>%
+                  colClasses = "character", na.strings = "") %>%
     ## clean names
-    clean_names() %>%
+    clean_names() 
+  
+  # -> (110,12)
+
+
+  mi_intermediate <- mi_raw  |>
     ## get rid of rows without projects
     filter(!is.na(project_number)) |>
     dplyr::mutate(
@@ -16,10 +19,16 @@ clean_mi_y1 <- function() {
       project_id = str_squish(project_number),
       project_name = as.character(NA),
       project_description = stringr::str_squish(project_description),
+      project_description = dplyr::case_when(
+        project_id == "7704-01" ~ "WM and LSLR looping",
+        .default = project_description
+      ),
       project_type =  case_when(
-             grepl(lead_str, project_description, ignore.case=TRUE) | !is.na(lslr_costs)  ~ "Lead",
-             grepl(ec_str, project_description, ignore.case=TRUE) | !is.na(pfas_costs) ~ "Emerging Contaminants",
-             TRUE ~ "General"),
+        (grepl("lsl|lead", project_description, ignore.case=TRUE) | !is.na(lslr_costs)) &
+        (grepl(ec_str, project_description, ignore.case=TRUE) | !is.na(pfas_costs)) ~ "Both Lead and EC",
+        grepl("lead|lsl", project_description, ignore.case=TRUE) | !is.na(lslr_costs)  ~ "Lead",
+        grepl(ec_str, project_description, ignore.case=TRUE) | !is.na(pfas_costs) ~ "Emerging Contaminants",
+        TRUE ~ "General"),
       project_cost = dplyr::case_when(
         !is.na(full_estimated_project_cost_prior_to_30_percent_limitation) ~ 
           clean_numeric_string(full_estimated_project_cost_prior_to_30_percent_limitation),
@@ -50,22 +59,15 @@ clean_mi_y1 <- function() {
                                         "Yes", "No"),
       state = "Michigan",
       state_fiscal_year = "2023",
-    ) |>
+      list = "SFY23 Comprehensive List",
+      funding_amount = ifelse(funding_amount == "0", "No Information", funding_amount),
+      principal_forgiveness = ifelse(expecting_funding == "No", "No Information", principal_forgiveness)
+    ) 
+  
+  mi_clean <- mi_intermediate|>
     dplyr::select(community_served, borrower, pwsid, project_id, project_name, project_type, project_cost,
            requested_amount, funding_amount, principal_forgiveness, population, project_description,
-           disadvantaged, project_rank, project_score, expecting_funding, state, state_fiscal_year)
-  
-  
-   mi_clean <- mi_clean |>
-    dplyr::mutate(
-      project_description = dplyr::case_when(
-        project_id == "7704-01" ~ "WM and LSLR looping",
-        .default = project_description
-      )
-    )
-  
-  # mi_clean |>
-  #   dplyr::filter(project_id == "7704-01")
+           disadvantaged, project_rank, project_score, expecting_funding, state, state_fiscal_year, list)
 
   ####### SANITY CHECKS START #######
   
@@ -124,7 +126,27 @@ clean_mi_y1 <- function() {
 
   ####### SANITY CHECKS END #######
 
+  # Produce Other Federal and State Funds dataset
+  mi_ofsf <- mi_intermediate |>
+    dplyr::mutate(
+      project_cost_ofsf = as.character(NA),
+      requested_amount_ofsf = as.character(NA),
+      funding_amount_ofsf = convert_to_numeric(arp_grant), 
+      funding_amount_ofsf = clean_numeric_string(funding_amount_ofsf),
+      expecting_funding_ofsf = dplyr::case_when(
+        convert_to_numeric(arp_grant) > 0  ~ "Yes",
+        .default = "No"
+      ) 
+    ) |>
+    dplyr::mutate(
+      dplyr::across(dplyr::everything(), as.character)
+      ) |>
+    dplyr::select(community_served, borrower, pwsid, project_id, project_name, project_type, project_cost, project_cost_ofsf,
+           requested_amount, requested_amount_ofsf, funding_amount, funding_amount_ofsf, principal_forgiveness, population, project_description,
+           disadvantaged, project_rank, project_score, expecting_funding, expecting_funding_ofsf, state, state_fiscal_year, list)
   
+  save_update_ofsf(mi_ofsf)
+
   run_tests(mi_clean)
   rm(list=setdiff(ls(), "mi_clean"))
   

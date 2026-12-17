@@ -4,22 +4,22 @@ clean_mi_y3 <- function() {
                   colClasses = "character", na.strings = "") %>%
     clean_names()
   
-  mi_clean <- mi_raw |>
+  mi_intermediate <- mi_raw |>
     filter(!is.na(project_number)) |>
     dplyr::mutate(
       community_served = stringr::str_squish(project_county),
       borrower = stringr::str_squish(applicant),
       pwsid = as.character(NA),
-      project_id = dplyr::case_when(
-        is.na(project_number) ~ "No Information",
-        .default = stringr::str_squish(project_number)
-      ),
+      project_id = stringr::str_squish(project_number),
       project_name = as.character(NA),
       project_description = stringr::str_squish(project_scope),
       project_type =  case_when(
-             grepl(lead_str, project_description, ignore.case=TRUE) | convert_to_numeric(bil_lslr_eligible_costs, TRUE)>0  ~ "Lead",
-             grepl(ec_str, project_description, ignore.case=TRUE) | convert_to_numeric(emerging_contaminant_costs, TRUE)>0 ~ "Emerging Contaminants",
-             TRUE ~ "General"),
+        (grepl("lsl|lead", project_description, ignore.case=TRUE) | convert_to_numeric(bil_lslr_eligible_costs, TRUE) > 0) &
+        (grepl(ec_str, project_description, ignore.case=TRUE) | convert_to_numeric(emerging_contaminant_costs, TRUE) > 0) ~ "Both Lead and EC",
+        
+        grepl("lsl|lead", project_description, ignore.case=TRUE) | convert_to_numeric(bil_lslr_eligible_costs, TRUE) > 0  ~ "Lead",
+        grepl(ec_str, project_description, ignore.case=TRUE) | convert_to_numeric(emerging_contaminant_costs, TRUE) > 0 ~ "Emerging Contaminants",
+        TRUE ~ "General"),
       project_cost = as.character(NA),
       requested_amount = clean_numeric_string(total_loan_amount_requested),
       funding_amount = convert_to_numeric(dwsrf_loan, TRUE) + 
@@ -45,12 +45,17 @@ clean_mi_y3 <- function() {
       expecting_funding = dplyr::case_when(funding_amount != "0" ~ "Yes",
            TRUE ~ "No"),
       state = "Michigan",
-      state_fiscal_year = "2025"
-    ) |>
+      state_fiscal_year = "2025",
+      list = "SFY25 Comprehensive IUP",
+      funding_amount = ifelse(funding_amount == "0", "No Information", funding_amount),
+      principal_forgiveness = ifelse(expecting_funding == "No", "No Information", principal_forgiveness)
+    ) 
+  
+  mi_clean <- mi_intermediate|>
     ## keep relevant columns
     select(community_served, borrower, pwsid, project_id, project_name, project_type, project_cost,
            requested_amount, funding_amount, principal_forgiveness, population, project_description,
-           disadvantaged, project_rank, project_score, expecting_funding, state, state_fiscal_year)
+           disadvantaged, project_rank, project_score, expecting_funding, state, state_fiscal_year, list)
   
   ####### SANITY CHECKS START #######
   
@@ -107,8 +112,27 @@ clean_mi_y3 <- function() {
         .default = project_description
       )
     )
-
   ####### SANITY CHECKS END #######
+  
+  # Produce Other Federal and State Funds dataset
+  mi_ofsf <- mi_intermediate |>
+    dplyr::mutate(
+      project_cost_ofsf = as.character(NA),
+      requested_amount_ofsf = as.character(NA),
+      funding_amount_ofsf = clean_numeric_string(state_lslr_wm_grant),
+      expecting_funding_ofsf = dplyr::case_when(
+        convert_to_numeric(funding_amount_ofsf) > 0  ~ "Yes",
+        .default = "No"
+      ) 
+    ) |>
+    dplyr::mutate(
+      dplyr::across(dplyr::everything(), as.character)
+      ) |>
+    dplyr::select(community_served, borrower, pwsid, project_id, project_name, project_type, project_cost, project_cost_ofsf,
+           requested_amount, requested_amount_ofsf, funding_amount, funding_amount_ofsf, principal_forgiveness, population, project_description,
+           disadvantaged, project_rank, project_score, expecting_funding, expecting_funding_ofsf, state, state_fiscal_year, list)
+  
+  save_update_ofsf(mi_ofsf)
   
   run_tests(mi_clean)
   rm(list=setdiff(ls(), "mi_clean"))
